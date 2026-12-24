@@ -1,0 +1,121 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emberfall Isles — a tiny open world</title>
+<style>
+html,body{margin:0;height:100%;background:#0b1622;color:#eef6ff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden}
+#wrap{height:100%;display:flex;flex-direction:column}header{padding:10px 14px;display:flex;gap:14px;align-items:center;background:#102235;border-bottom:1px solid #ffffff22;flex-wrap:wrap}
+h1{font-size:18px;margin:0;letter-spacing:.04em}.pill{background:#ffffff14;border:1px solid #ffffff22;border-radius:999px;padding:4px 10px;font-size:13px}
+#game{flex:1;width:100%;display:block;background:#79b7c9;touch-action:none}
+#bar{padding:9px 14px;background:#102235;font-size:14px;display:flex;gap:16px;flex-wrap:wrap}
+button{background:#ffb454;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer}
+</style></head><body><div id="wrap">
+<header><h1>🏝️ Emberfall Isles</h1><span class="pill" id="quest">Quest: talk to Mira at the dock</span><span class="pill" id="inv">🪵 0 · 🪨 0 · ✨ 0 · 🍎 3</span><span class="pill" id="clock">Day 1 · 08:00</span><button id="restart">Restart</button></header>
+<canvas id="game"></canvas>
+<div id="bar"><span><b>WASD / arrows</b> move</span><span><b>E</b> gather · talk · light beacon</span><span><b>Shift</b> sprint</span><span><b>F</b> eat apple</span><span>Touch: drag to move, tap ✦ to interact</span><span id="msg">The five sky-beacons went dark. Bring back the dawn.</span></div>
+</div>
+<script>
+"use strict";
+const cvs=document.getElementById('game'),ctx=cvs.getContext('2d');
+const $=id=>document.getElementById(id);
+let W,H;function resize(){W=cvs.width=cvs.clientWidth*devicePixelRatio;H=cvs.height=cvs.clientHeight*devicePixelRatio}addEventListener('resize',resize);
+// deterministic world
+let seed=20261224;const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
+const WORLD={w:2600,h:1900};
+const trees=[],rocks=[],flowers=[],apples=[];
+for(let i=0;i<260;i++)trees.push({x:120+rnd()*2360,y:120+rnd()*1660,r:18+rnd()*16,got:false});
+for(let i=0;i<110;i++)rocks.push({x:100+rnd()*2400,y:100+rnd()*1700,r:12+rnd()*12,got:false});
+for(let i=0;i<180;i++)flowers.push({x:80+rnd()*2440,y:80+rnd()*1740,h:rnd()*360});
+for(let i=0;i<26;i++)apples.push({x:140+rnd()*2320,y:140+rnd()*1620,got:false});
+const beacons=[{x:420,y:420,name:'Pine Beacon'},{x:2180,y:360,name:'Cliff Beacon'},{x:1320,y:880,name:'Lake Beacon'},{x:480,y:1520,name:'Meadow Beacon'},{x:2220,y:1560,name:'Ember Beacon'}].map(b=>({...b,lit:false}));
+const npcs=[
+ {x:300,y:980,name:'Mira the Ferryman',color:'#ff7aa2',line:'Five beacons, five sparks. Gather 2 wood + 1 stone + 1 spark for each. Sparks grow by the lake and cliffs — press E near glowing motes.'},
+ {x:1250,y:620,name:'Old Tam',color:'#ffd166',line:'Trade you: every 3 flowers you bring me, I pack you an apple. (Walk close and press E.)'},
+ {x:2050,y:1050,name:'Pip the Cartographer',color:'#7bf1a8',line:'Your map (top-right) marks lit beacons gold. Night is pretty, but stamina drains faster — eat apples with F.'}];
+let motes=[];function spawnMotes(){motes=[];for(let i=0;i<40;i++)motes.push({x:200+rnd()*2200,y:160+rnd()*1580,got:false,p:rnd()*6.28})}spawnMotes();
+let P,keys={},touch=null,msgTimer=0;
+function reset(){seed=20261224;P={x:260,y:980,vx:0,vy:0,wood:0,stone:0,spark:0,apple:3,flower:0,stam:100,day:1,t:.33,talked:false,over:false,won:false};
+ beacons.forEach(b=>b.lit=false);trees.forEach(t=>t.got=false);rocks.forEach(r=>r.got=false);apples.forEach(a=>a.got=false);spawnMotes();say('The five sky-beacons went dark. Bring back the dawn.');}
+function say(s){$('msg').textContent=s}
+function quest(){const lit=beacons.filter(b=>b.lit).length;
+ $('quest').textContent=P.won?'🌅 Dawn restored — you win!':P.over?'🌑 The third night fell — press Restart':!P.talked?'Quest: talk to Mira at the dock (E)':`Quest: light the beacons ${lit}/5 — each needs 2🪵 1🪨 1✨`;
+ $('inv').textContent=`🪵 ${P.wood} · 🪨 ${P.stone} · ✨ ${P.spark} · 🌸 ${P.flower} · 🍎 ${P.apple} · ⚡ ${Math.round(P.stam)}`;
+ const hh=Math.floor(P.t*24),mm=Math.floor((P.t*24-hh)*60);$('clock').textContent=`Day ${P.day} · ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;}
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')interact();if(e.key.toLowerCase()==='f')eat();if(['arrowup','arrowdown',' '].includes(e.key.toLowerCase()))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+$('restart').onclick=reset;
+cvs.addEventListener('pointerdown',e=>{touch={x:e.clientX,y:e.clientY}});
+cvs.addEventListener('pointermove',e=>{if(touch){touch.dx=e.clientX-touch.x;touch.dy=e.clientY-touch.y}});
+addEventListener('pointerup',e=>{if(touch&&Math.hypot(touch.dx||0,touch.dy||0)<8)interact();touch=null});
+function eat(){if(P.apple>0&&P.stam<100){P.apple--;P.stam=Math.min(100,P.stam+45);say('Crisp. +45 stamina.')}else say('No apple needed — or none left. Find red apples on the grass.')}
+function near(o,d){return Math.hypot(P.x-o.x,P.y-o.y)<d}
+function interact(){if(P.over||P.won)return;
+ for(const n of npcs)if(near(n,70)){if(n.name.startsWith('Mira'))P.talked=true;
+   if(n.name.startsWith('Old')&&P.flower>=3){P.flower-=3;P.apple++;say('Old Tam: “Three flowers, one apple. Fair trade.”');return}
+   say(n.name+': “'+n.line+'”');return}
+ for(const b of beacons)if(near(b,85)){if(b.lit){say(b.name+' already burns gold.');return}
+   if(!P.talked){say('Mira at the dock knows how beacons work. Talk to her first.');return}
+   if(P.wood>=2&&P.stone>=1&&P.spark>=1){P.wood-=2;P.stone-=1;P.spark-=1;b.lit=true;
+     const lit=beacons.filter(x=>x.lit).length;say(`🔥 ${b.name} lit! ${lit}/5`);
+     if(lit===5){P.won=true;say('🌅 All five beacons burn. Dawn returns to Emberfall — you win! Press Restart to play again.')} }
+   else say(`${b.name} needs 2🪵 1🪨 1✨ — you have ${P.wood}🪵 ${P.stone}🪨 ${P.spark}✨`);return}
+ let best=null,bd=64,kind='';
+ const scan=(arr,k)=>arr.forEach(o=>{if(o.got)return;const d=Math.hypot(P.x-o.x,P.y-o.y);if(d<bd){bd=d;best=o;kind=k}});
+ scan(trees,'wood');scan(rocks,'stone');scan(motes,'spark');scan(apples,'apple');
+ // flowers are ambient pickups
+ for(const f of flowers)if(!f.got&&near(f,44)){f.got=true;P.flower++;say('Picked a flower 🌸 ('+P.flower+') — Old Tam trades 3 for an apple.');return}
+ if(!best){say('Nothing to gather here. Try a tree, rock, glowing mote, or apple.');return}
+ best.got=true;P[kind]++;say({wood:'+1 wood 🪵',stone:'+1 stone 🪨',spark:'+1 sky-spark ✨',apple:'+1 apple 🍎'}[kind]);}
+function step(dt){if(P.over||P.won)return;
+ let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+ if(touch&&(touch.dx||touch.dy)){const m=Math.hypot(touch.dx,touch.dy)||1;dx=touch.dx/m;dy=touch.dy/m}
+ const m=Math.hypot(dx,dy);const sprint=(keys.shift&&P.stam>2&&m>0);
+ const sp=sprint?330:205;if(m>0){P.x+=dx/m*sp*dt;P.y+=dy/m*sp*dt;P.stam=Math.max(0,P.stam-(sprint?16:2.2)*dt)}else P.stam=Math.min(100,P.stam+7*dt);
+ P.x=Math.max(60,Math.min(WORLD.w-60,P.x));P.y=Math.max(60,Math.min(WORLD.h-60,P.y));
+ P.t+=dt/150; // a full day ≈ 150 seconds
+ if(P.t>=1){P.t-=1;P.day++;if(P.day>3&&!P.won){P.over=true;say('🌑 Three nights passed with beacons dark. Press Restart and try a faster route.')}else say('☀️ Day '+P.day+' — '+(4-P.day)+' day(s) left.')}
+ if(P.stam<=0){P.stam=35;P.apple=Math.max(0,P.apple-1);P.x=260;P.y=980;say('You fainted and woke at the dock. An apple is gone.')}
+ quest();}
+function draw(){const dpr=devicePixelRatio;const camX=Math.max(0,Math.min(WORLD.w-W/dpr,P.x-W/dpr/2)),camY=Math.max(0,Math.min(WORLD.h-H/dpr,P.y-H/dpr/2));
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ // sea + island
+ ctx.fillStyle='#5ea8c4';ctx.fillRect(0,0,W/dpr,H/dpr);
+ ctx.save();ctx.translate(-camX,-camY);
+ ctx.fillStyle='#8fd07a';roundRect(40,40,WORLD.w-80,WORLD.h-80,180);ctx.fill();
+ ctx.fillStyle='#a8dd8f';roundRect(120,120,WORLD.w-240,WORLD.h-240,150);ctx.fill();
+ // lake + paths
+ ctx.fillStyle='#6fc3df';ctx.beginPath();ctx.ellipse(1320,980,330,190,.3,0,7);ctx.fill();
+ ctx.strokeStyle='#e8d8a8';ctx.lineWidth=26;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(260,980);ctx.quadraticCurveTo(900,760,1320,880);ctx.quadraticCurveTo(1800,1000,2220,1560);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(420,420);ctx.quadraticCurveTo(1300,300,2180,360);ctx.stroke();
+ for(const f of flowers)if(!f.got){ctx.fillStyle=`hsl(${f.h} 85% 70%)`;ctx.beginPath();ctx.arc(f.x,f.y,5,0,7);ctx.fill()}
+ for(const a of apples)if(!a.got){ctx.font='20px serif';ctx.fillText('🍎',a.x-10,a.y+7)}
+ for(const r of rocks)if(!r.got){ctx.fillStyle='#9aa5ad';ctx.beginPath();ctx.ellipse(r.x,r.y,r.r,r.r*.72,.4,0,7);ctx.fill();ctx.fillStyle='#c3ccd2';ctx.beginPath();ctx.ellipse(r.x-4,r.y-4,r.r*.55,r.r*.35,.4,0,7);ctx.fill()}
+ for(const t of trees){ctx.fillStyle='#7a4b26';ctx.fillRect(t.x-4,t.y,8,18);ctx.fillStyle=t.got?'#6fae5f':'#2f8f4e';ctx.beginPath();ctx.arc(t.x,t.y-12,t.r,0,7);ctx.fill();ctx.fillStyle='#43b968';ctx.beginPath();ctx.arc(t.x-t.r*.35,t.y-t.r*.75,t.r*.55,0,7);ctx.fill()}
+ const now=performance.now()/1000;
+ for(const mo of motes)if(!mo.got){const pu=1+.35*Math.sin(now*3+mo.p);ctx.fillStyle='#fff3a3';ctx.shadowColor='#ffd93d';ctx.shadowBlur=16;ctx.beginPath();ctx.arc(mo.x,mo.y+Math.sin(now*2+mo.p)*5,6*pu,0,7);ctx.fill();ctx.shadowBlur=0}
+ for(const b of beacons){ctx.fillStyle='#5b6670';ctx.fillRect(b.x-16,b.y-58,32,72);ctx.fillStyle='#39424a';ctx.fillRect(b.x-22,b.y-70,44,16);
+   if(b.lit){const g=ctx.createRadialGradient(b.x,b.y-86,4,b.x,b.y-86,120);g.addColorStop(0,'rgba(255,214,90,.95)');g.addColorStop(1,'rgba(255,214,90,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(b.x,b.y-86,120,0,7);ctx.fill();ctx.font='34px serif';ctx.fillText('🔥',b.x-17,b.y-66)}
+   else{ctx.font='24px serif';ctx.fillText('🕯️',b.x-12,b.y-66)}
+   ctx.fillStyle='#17301f';ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.fillText(b.name,b.x,b.y+34);ctx.textAlign='left'}
+ for(const n of npcs){ctx.fillStyle=n.color;ctx.beginPath();ctx.arc(n.x,n.y,17,0,7);ctx.fill();ctx.font='20px serif';ctx.fillText('🧑',n.x-11,n.y+7);ctx.fillStyle='#17301f';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText(n.name,n.x,n.y-26);ctx.textAlign='left'}
+ // player
+ ctx.fillStyle='rgba(0,0,0,.18)';ctx.beginPath();ctx.ellipse(P.x,P.y+18,17,6,0,0,7);ctx.fill();
+ ctx.fillStyle='#2b6cb0';ctx.beginPath();ctx.arc(P.x,P.y,18,0,7);ctx.fill();ctx.font='22px serif';ctx.fillText('🧭',P.x-12,P.y+8);
+ ctx.restore();
+ // day/night tint
+ const night=Math.max(0,Math.sin((P.t-.72)*Math.PI*2))*.42; // peaks around midnight-ish
+ const dusk=Math.max(0,1-Math.abs(P.t-.78)*6)*.16;
+ ctx.fillStyle=`rgba(10,18,60,${night})`;ctx.fillRect(0,0,W/dpr,H/dpr);
+ ctx.fillStyle=`rgba(255,120,50,${dusk})`;ctx.fillRect(0,0,W/dpr,H/dpr);
+ // minimap
+ const mw=190,mh=mw*WORLD.h/WORLD.w,mx=W/dpr-mw-14,my=14;
+ ctx.fillStyle='rgba(10,30,45,.78)';roundRect(mx,my,mw,mh,10);ctx.fill();
+ ctx.fillStyle='#8fd07a';roundRect(mx+6,my+6,mw-12,mh-12,8);ctx.fill();
+ for(const b of beacons){ctx.fillStyle=b.lit?'#ffd93d':'#556';ctx.beginPath();ctx.arc(mx+b.x/WORLD.w*mw,my+b.y/WORLD.h*mh,5,0,7);ctx.fill()}
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(mx+P.x/WORLD.w*mw,my+P.y/WORLD.h*mh,4,0,7);ctx.fill();
+ ctx.strokeStyle='#fff';ctx.stroke();
+ if(P.won||P.over){ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(0,0,W/dpr,H/dpr);ctx.fillStyle='#fff';ctx.font='bold 42px system-ui';ctx.textAlign='center';
+  ctx.fillText(P.won?'🌅 Dawn Restored':'🌑 The Dark Held',W/dpr/2,H/dpr/2-10);ctx.font='20px system-ui';
+  ctx.fillText(P.won?`Finished on Day ${P.day}. Thanks for playing Emberfall Isles.`:'Press Restart and light all five beacons within three days.',W/dpr/2,H/dpr/2+30);ctx.textAlign='left'}}
+function roundRect(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+let last=performance.now();function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;step(dt);draw();requestAnimationFrame(loop)}
+resize();reset();quest();requestAnimationFrame(loop);
+</script></body></html>
