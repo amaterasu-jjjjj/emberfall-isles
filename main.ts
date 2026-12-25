@@ -1,15 +1,21 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Emberfall Isles — a complete tiny open-world game (Node 22, standard library only).
+// Explore one island on foot, talk to three NPCs (Mira at the dock gives the quest, Old Tam
+// trades 3 flowers for an apple, Pip shares map tips), gather wood, stone and sky-sparks,
+// and manage stamina through a day/night cycle. Light all five sky-beacons — each takes
+// 2 wood + 1 stone + 1 sky-spark — within three in-game days to win, or let the third
+// night fall and lose. WASD / arrow keys move, Shift sprints, E talks / gathers / lights a
+// beacon, F eats an apple; on touch, drag to move and tap to interact. The whole game is
+// game/index.html, one offline file a desktop browser loads with no install, no API key
+// and no network requests.
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
+// This program hands the entry in: it copies game/ and screenshots/ from beside this file
+// to /output and writes /output/dossier.json, the summary the judge reads, with the
+// vendored make.fun library. screenshots/ holds real in-browser renders (the first by
+// name is the cover).
+//
+// Play it locally with `node serve.ts`, then open http://localhost:8080 — or just open
+// game/index.html in a browser. Outside the grader's container, MAKEFUN_OUTPUT_DIR
+// stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
